@@ -1,0 +1,286 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>LiDAR Scout map</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><link rel="icon" href="data:,">
+<meta name="description" content="A map of the United States with the trees and buildings taken off. Drag, zoom, and slide between the photo and the bare ground seen by laser.">
+<style>
+:root{color-scheme:light dark;--bg:#fbfaf7;--ink:#24211e;--soft:#5d5750;--line:#d5d0c5;--rust:#9c4a26;--on:#fff;--ground:#cfcac0}
+@media(prefers-color-scheme:dark){:root{--bg:#1d1b19;--ink:#f1ede6;--soft:#b9b1a6;--line:#47423c;--rust:#e39a74;--on:#1d1b19;--ground:#2a2724}}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+#app{height:100vh;height:100dvh;display:grid;grid-template-rows:auto minmax(170px,1fr) minmax(0,auto)}
+header{padding:max(10px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 10px max(12px,env(safe-area-inset-left));display:grid;gap:8px;position:relative;z-index:3}
+header>*{width:100%;max-width:900px;margin:0 auto}
+button,input{font:inherit;color:inherit}
+button{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg);cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button[aria-pressed=true],button.main{background:var(--rust);border-color:var(--rust);color:var(--on)}
+:focus-visible{outline:3px solid var(--rust);outline-offset:2px}
+#find{display:flex;gap:8px}#q{flex:1;height:44px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg);appearance:none;-webkit-appearance:none}
+#here{width:44px;padding:0;display:grid;place-items:center;flex:none}
+#cannot,#note{margin:0 auto;font-size:15px;color:var(--soft)}
+#hits{list-style:none;padding:0;position:absolute;top:100%;left:0;right:0;width:calc(100% - 24px);background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px #0005;max-height:calc(100dvh - 100% - 10px);overflow:hidden auto;overscroll-behavior:contain}
+#hits button{width:100%;min-height:48px;border:0;border-radius:0;text-align:left}#hits li+li{border-top:1px solid var(--line)}
+#try{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin-inline:auto}#try::-webkit-scrollbar{display:none}#try button{flex:none;min-height:40px;font-size:15px}
+#stage{position:relative;overflow:hidden;background:var(--ground)}
+#map{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline-offset:-4px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}#map.drag{cursor:grabbing}#map.rule{cursor:crosshair}
+.tag{position:absolute;top:10px;padding:4px 10px;border-radius:8px;background:#1d1b19d9;color:#fff;font-size:14px;pointer-events:none}
+/* only the round handle catches fingers: a drag or a pinch that starts on the line belongs to the map */
+#wipe{position:absolute;top:0;bottom:0;width:64px;margin-left:-32px;pointer-events:none;cursor:ew-resize;outline:0}
+#knob{position:absolute;inset:calc(50% - 32px) 0 auto;height:64px;border-radius:50%;pointer-events:auto;touch-action:none}
+@media(hover:hover) and (pointer:fine){#wipe::after{content:"";position:absolute;inset:0 24px;pointer-events:auto}}
+#wipe::before{content:"";position:absolute;inset:0 auto 0 50%;width:3px;margin-left:-1.5px;background:#fff;box-shadow:0 0 6px #0009}
+#wipe svg{position:absolute;top:50%;left:50%;width:48px;height:48px;margin:-24px;border-radius:50%;background:#fff;box-shadow:0 1px 8px #0008;pointer-events:none}#wipe:focus-visible svg{outline:3px solid var(--rust);outline-offset:2px}
+#zoom{position:absolute;right:max(10px,env(safe-area-inset-right));bottom:12px;display:grid;gap:8px}#zoom button{width:46px;height:46px;padding:0;font-size:24px;line-height:1}
+#scale{position:absolute;left:max(10px,env(safe-area-inset-left));bottom:12px;padding:5px 8px;border-radius:8px;background:#1d1b19d9;color:#fff;font-size:13px;pointer-events:none}#scale b{display:block;height:4px;background:#fff;margin-bottom:3px}
+#state{position:absolute;left:50%;transform:translateX(-50%);top:46px;width:max-content;max-width:calc(100% - 24px);display:flex;gap:10px;align-items:center;padding:7px 12px;border-radius:10px;background:#1d1b19e6;color:#fff;font-size:15px}#state:not(.on){display:none}#state button{min-height:36px;background:#fff;color:#24211e;border:0}
+#panel{padding:10px max(12px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));display:grid;gap:8px;position:relative;z-index:2;overflow-y:auto;grid-auto-rows:max-content}#panel>*{width:100%;max-width:900px;margin:0 auto}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border:1px solid var(--line);border-radius:12px;overflow:hidden}.seg button{border:0;border-radius:0;padding:0 4px;min-height:48px;font-weight:600}.seg button+button{border-left:1px solid var(--line)}.seg :focus-visible{outline-offset:-4px}
+.row{display:flex;gap:8px}.row button{flex:1;padding:0 6px;font-size:15px}
+#shading{display:grid;gap:8px}#shading .seg button{min-height:44px;font-weight:400;font-size:15px}
+#cut{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:start}#cut p{margin:0}#cut svg{grid-column:1/-1;width:100%;height:96px;display:block;overflow:visible}
+dialog{max-width:min(560px,calc(100% - 32px));border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);padding:20px}dialog h1:focus{outline:0}dialog::backdrop{background:#0009}dialog h1{font-size:22px;margin:0 0 10px}dialog p{margin:0 0 12px}a{color:var(--rust)}
+@media(max-height:600px){#cut svg{height:60px}.seg button{min-height:42px}}
+@media(max-height:600px) and (max-aspect-ratio:1/1){#try{display:none}}
+@media(max-height:500px) and (min-aspect-ratio:1/1){#app{grid-template:auto minmax(0,1fr)/minmax(0,1fr) calc(290px + env(safe-area-inset-right))}header{grid-area:1/2;padding-left:10px}#stage{grid-area:1/1/3/2}#panel{grid-area:2/2;align-content:start;padding-left:10px;padding-top:0}.row{flex-wrap:wrap}.row button{flex:1 1 40%}#zoom{right:10px}}
+@media(max-width:360px){.seg button{font-size:14px}}
+</style></head><body>
+<main id="app">
+<header>
+<form id="find"><input id="q" type="search" aria-label="Place to look at" placeholder="Town, park, address or ZIP" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="200"><button class="main">Go</button><button type="button" id="here" aria-label="Go to where I am"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="6"/><path d="M11 1v4M11 17v4M1 11h4M17 11h4"/></svg></button></form>
+<p id="cannot" hidden>This preview blocks the live maps, so search is off. These places are stored inside the file.</p>
+<p id="note" role="status" hidden></p><ul id="hits" hidden></ul><nav id="try" aria-label="Places to try"></nav>
+</header>
+<div id="stage">
+<canvas id="map" tabindex="0" role="application" aria-label="Map. Arrow keys move, plus and minus zoom, space switches between photo and LiDAR."></canvas>
+<div id="wipe" role="slider" tabindex="0" aria-label="Slide between photo and LiDAR" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"><span id="knob"></span><svg viewBox="0 0 48 48" fill="none" stroke="#24211e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 16l-8 8 8 8M29 16l8 8-8 8"/></svg></div>
+<span class="tag" id="tagA">Photo</span><span class="tag" id="tagB">LiDAR</span>
+<div id="state" role="status"><span id="say"></span><button type="button" id="again" hidden>Try again</button></div>
+<div id="scale"></div><div id="zoom"><button type="button" id="in" aria-label="Zoom in">+</button><button type="button" id="out" aria-label="Zoom out">−</button></div>
+</div>
+<section id="panel" aria-label="Map controls">
+<div id="cut" hidden><p id="cutsay"></p><button type="button" id="cutoff">Clear</button><svg id="cutline" viewBox="0 0 1000 92" preserveAspectRatio="none" role="img" aria-label="The ground along your line, seen from the side"></svg></div>
+<div id="shading" hidden><div class="seg" id="lights" role="group" aria-label="Where the light comes from"></div><div class="seg" id="powers" role="group" aria-label="How strong the shadows are"></div></div>
+<div class="seg" id="views" role="group" aria-label="What to show"></div>
+<div class="row"><button type="button" id="road" aria-pressed="false">Road map</button><button type="button" id="shade" aria-expanded="false" aria-controls="shading">Shading</button><button type="button" id="rule" aria-pressed="false">Measure</button><button type="button" id="about">About</button></div>
+</section>
+</main>
+<dialog id="info" aria-labelledby="name"><h1 id="name" tabindex="-1" autofocus>LiDAR Scout map</h1><p>A plane sweeps the ground with a laser. Enough of the light gets between the leaves to draw the ground itself, with the trees and buildings taken off. That is the LiDAR picture. Where there is no laser survey yet, USGS fills in from older maps or radar, and the picture is coarser.</p><p>It shows shapes. It can't say what made them: many are natural, or are roads, ditches and building sites. Don't dig, and don't go on land without permission.</p><p>This page keeps no list of where you look. To draw the map it asks the US Geological Survey (USGS) for the part of the ground on your screen. If you press the location button, that includes where you are. The words you search for go to Photon, a free place search run by komoot, or to OpenStreetMap’s own search when Photon does not answer. Your browser may hold on to recent pictures for a day, as it does for any site.</p><p>LiDAR: USGS 3D Elevation Program. Photos: USDA NAIP and USGS The National Map. Road map: USGS The National Map. Place search: Photon and Nominatim, data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>.</p><button type="button" class="main" id="shut">Close</button></dialog>
+<script>{
+const $=i=>document.getElementById(i),R=6378137,W=2*Math.PI*R,FT=3.28084,STORED=[],TRY=[{"name": "Mount Trashmore", "find": "Mount Trashmore Park, Virginia Beach", "span": 1500}, {"name": "Meteor Crater", "find": "Meteor Crater, Arizona", "span": 2600}, {"name": "Fort Foote", "find": "Fort Foote, Maryland", "span": 600}, {"name": "Star Fort", "find": "Star Fort, South Carolina", "exactly": 1, "span": 320}, {"name": "Mima Mounds", "find": "Mima Mounds Natural Area Preserve", "span": 900}];
+const EL='https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/',BASE='https://basemap.nationalmap.gov/arcgis/rest/services/',SHARP='https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/',FIND='https://photon.komoot.io/api/?',SPARE='https://nominatim.openstreetmap.org/search?';
+const map=$('map'),g=map.getContext('2d',{alpha:false}),still=matchMedia('(prefers-reduced-motion:reduce)');
+/* c: middle of the view in map meters. res: map meters in one screen pixel. home: a stored place, or null for the live map */
+let dpr=1,w=0,h=0,c=[0,0],res=1,home=null,open=false,live=false,view='slide',mix=0,split=.5,road=false,light='nw',power='strong',rule=false,pts=[],coarse='',settled=true,moved=0,frame=0,asked=0,drew=0,seeking=0,box0='',ruled=0;
+
+/* ---------- the pieces of the live map ---------- */
+const lat=()=>home?0:2*Math.atan(Math.exp(c[1]/R))-Math.PI/2,ground=()=>res*Math.cos(lat());
+const near=(px,lo,hi)=>Math.max(lo,Math.min(hi,Math.round(Math.log2(W/(px*res))))),box=(z,x,y)=>{const s=W/2**z;return[x*s-W/2,W/2-(y+1)*s,(x+1)*s-W/2,W/2-y*s].join()};
+const LIGHTS={nw:['From northwest',315],ne:['From northeast',45],all:['All sides',null]},POWERS={soft:['Soft shadows',1.5],strong:['Strong shadows',4]};
+/* far out, slopes flatten into nothing, so the shadows get more help there */
+const lift=px=>Math.round(POWERS[power][1]*(1+(Math.max(0,px-3)/25)**.8)*2)/2;
+const picture=(url,z,x,y,more)=>url+'exportImage?'+new URLSearchParams({bbox:box(z,x,y),bboxSR:3857,imageSR:3857,size:512*dpr+','+512*dpr,f:'image',...more});
+/* some ready-made pieces do not exist (Alaska, Hawaii, Puerto Rico): the same service then draws the piece on request */
+const drawn=(svc,z,x,y)=>BASE+svc+'/MapServer/export?'+new URLSearchParams({bbox:box(z,x,y),bboxSR:3857,imageSR:3857,size:'256,256',format:'jpg',f:'image'});
+/* where levels 10 and 11 are missing, level 12 exists and comes at once: a piece is put together from those. It counts as there when every part has answered once. A part that failed is asked for twice more and drawn in when it comes */
+const joined=(z,x,y)=>{const v=document.createElement('canvas'),q=v.getContext('2d'),k=2**(12-z),n=256/k,have=new Set();v.width=v.height=256;v.got=v.rounds=0;v.parts=new Set();let left=k*k,shown=false;
+ const ask=(i,round)=>{if(v.dead||have.has(i))return;const p=new Image(),a=i%k,b=i/k|0,end=ok=>{v.parts.delete(p);if(v.dead)return;if(ok&&!have.has(i)){have.add(i);q.drawImage(p,a*n,b*n,n,n);v.got++}if(!ok&&round<2)setTimeout(ask,round?5000:1500,i,round+1);if(!shown){if(--left)return;shown=true;if(v.got)v.onload?.();else v.onerror?.()}else if(ok)v.late?.()};
+  p.crossOrigin='anonymous';p.onload=()=>end(true);p.onerror=()=>end(false);v.parts.add(p);p.src=LAYERS.photo.url(12,x*k+a,y*k+b)};
+ v.holes=()=>v.got<k*k;v.show=()=>{shown=true};v.more=()=>{if(!v.parts.size&&v.rounds++<ROUNDS)for(let i=0;i<k*k;i++)ask(i,2)};for(let i=0;i<k*k;i++)ask(i,0);return v};
+const stop=im=>{im.dead=true;for(const i of[im,...im.parts||[]]){i.onload=i.onerror=null;i.removeAttribute('src')}};
+const AGAIN=6e4,ROUNDS=10;/* how long a piece that did not come is left alone, and how often its missing parts are asked for again */
+const LAYERS={
+ /* far out, USGS has flat black, pale yellow or plain white where it has no photo. That, its thin rim and hairlines between become see-through, so the wide photo shows */
+ photo:{host:'base',svc:'USGSImageryOnly',level:()=>near(256/dpr,3,16),some:z=>z>8&&z<13,made:im=>{const v=document.createElement('canvas'),e=v.width=im.naturalWidth||im.width;v.height=im.naturalHeight||im.height;const q=v.getContext('2d');q.drawImage(im,0,0);const d=q.getImageData(0,0,v.width,v.height),a=d.data,N=a.length/4,m=new Uint8Array(N);let n=0,white=[],edge=[];
+  for(let i=0,k=0;k<N;i+=4,k++){const s=a[i]+a[i+1]+a[i+2];if(a[i+3]<128||s<20||a[i]>250&&a[i+1]>250&&a[i+2]>194&&a[i+2]<216){m[k]=1;edge.push(k)}else if(s===765)white.push(k)}
+  if(white.length*30>N)for(const k of white){m[k]=1;edge.push(k)}if(edge.length*100<N)return im;
+  for(let p=0;p<3;p++){const next=[];for(const k of edge)for(const j of[k-1,k+1,k-e,k+e])if(j>=0&&j<N&&!m[j]){const i=j*4;if(a[i]+a[i+1]+a[i+2]<60||a[i]>235&&a[i+1]>235&&a[i+2]>185){m[j]=1;next.push(j)}}edge=next}
+  const was=m.slice(),gone=(k,s,on)=>on&&!was[k+s]&&!was[k+2*s]?0:1;for(let k=0;k<N;k++)if(!m[k]){const x=k%e;if(gone(k,-1,x>1)&&gone(k,1,x<e-2)&&(was[k-1]||was[k-2]||was[k+1]||was[k+2])||gone(k,-e,k>=2*e)&&gone(k,e,k<N-2*e)&&(was[k-e]||was[k-2*e]||was[k+e]||was[k+2*e]))m[k]=1}
+  for(let k=0;k<N;k++)if(m[k])a[k*4+3]=0;q.putImageData(d,0,0);return v},url:(z,x,y)=>BASE+'USGSImageryOnly/MapServer/tile/'+z+'/'+y+'/'+x},
+ sharp:{host:'photo',level:()=>res/dpr<1.5?near(512,13,dpr>1?17:18):null,url:(z,x,y)=>picture(SHARP,z,x,y,{format:'jpgpng'})},
+ road:{host:'base',svc:'USGSTopo',level:()=>near(200,3,16),url:(z,x,y)=>BASE+'USGSTopo/MapServer/tile/'+z+'/'+y+'/'+x},
+ /* ready-made shading that comes at once: pale and rough, so it is darkened, and the fine LiDAR goes over it piece by piece */
+ rough:{host:'base',svc:'USGSShadedReliefOnly',level:()=>near(256,3,16),made:im=>{const v=document.createElement('canvas');v.width=im.naturalWidth;v.height=im.naturalHeight;const q=v.getContext('2d');q.drawImage(im,0,0);const d=q.getImageData(0,0,v.width,v.height),a=d.data;v.dark=0;for(let i=0;i<a.length;i+=4)if(a[i+3]>127&&a[i]<225)v.dark+=4/a.length;const gain=4.5/(1+v.dark*6);for(let i=0;i<a.length;i+=4)a[i]=a[i+1]=a[i+2]=Math.max(12,Math.min(255,146+(a[i]-246)*gain));q.putImageData(d,0,0);return v},url:(z,x,y)=>BASE+'USGSShadedReliefOnly/MapServer/tile/'+z+'/'+y+'/'+x},
+ lidar:{host:'laser',look:()=>light+power+(steep&&light!=='all'?'steep':''),level:()=>near(512,3,dpr>1?16:17),url:(z,x,y)=>{const px=W/2**z/512/dpr,easy=steep&&light!=='all',f={Altitude:light==='all'?45:easy?50:35,ZFactor:easy?Math.round(lift(px)/(px>10?3:2)*4)/4:lift(px)};if(light==='all')f.HillshadeType=1;else{f.Azimuth=LIGHTS[light][1];f.SlopeType=1}return picture(EL,z,x,y,{format:'jpgpng',interpolation:'RSP_BilinearInterpolation',renderingRule:JSON.stringify({rasterFunction:'Hillshade',rasterFunctionArguments:f})})}}};
+/* in mountains the strong low light leaves whole slopes black. The rough picture tells how steep a view is, so the light is set before the LiDAR is asked for */
+let steep=false,rested=0;const judge=()=>{const l=wanted('rough'),ok=l.filter(t=>t.state==='ok');if(!ok.length||ok.length*2<l.length)return;const z=ok[0].z,dark=ok.reduce((s,t)=>s+t.im.dark,0)/ok.length,most=z<13?.03:z<16?.22:.07;steep=dark>(steep?most*.6:most)};
+const MOST={base:10,photo:4,laser:6},busy={base:0,photo:0,laser:0},tiles=new Map();
+const regular=()=>road?['road']:['photo','sharp'],rects=()=>view!=='side'?[[0,0,w,h]]:w>h?[[0,0,w/2,h],[w/2,0,w/2,h]]:[[0,0,w,h/2],[0,h/2,w,h/2]];
+const tile=(name,look,z,x,y)=>{const k=[name,look,z,x,y].join();let t=tiles.get(k);if(!t)tiles.set(k,t={k,name,look,z,x,y,host:LAYERS[name].host,state:'new',tries:0,at:0,used:0});return t};
+const wanted=(name,more=1)=>{const l=LAYERS[name],z=l.level();if(z===null)return[];const s=W/2**z,n=2**z,r=rects()[0],a=r[2]/2*res*more,b=r[3]/2*res*more,look=l.look?.()||'',out=[];
+ for(let x=Math.max(0,Math.floor((c[0]-a+W/2)/s));x<=Math.min(n-1,Math.floor((c[0]+a+W/2)/s));x++)for(let y=Math.max(0,Math.floor((W/2-c[1]-b)/s));y<=Math.min(n-1,Math.floor((W/2-c[1]+b)/s));y++){const t=tile(name,look,z,x,y);t.far=Math.hypot((x+.5)*s-W/2-c[0],W/2-(y+.5)*s-c[1]);out.push(t)}
+ return out.sort((p,q)=>p.far-q.far)};
+const drop=t=>{if(t.state==='busy'){busy[t.host]--;clearTimeout(t.clock);stop(t.im);t.im=null;t.state='new'}};
+const load=t=>{const l=LAYERS[t.name],made=(!l.some||l.some(t.z))&&l.made,gap=t.name==='photo'&&t.z>8&&t.z<12,join=gap&&t.z>9&&t.tries%4===1,byHand=!!l.svc&&t.tries%2===1&&!join,im=t.im=join?joined(t.z,t.x,t.y):new Image();if(made&&!join)im.crossOrigin='anonymous';t.state='busy';busy[t.host]++;
+ t.sent=performance.now();const end=(ok,late)=>{if(t.im!==im||t.state!=='busy')return;clearTimeout(t.clock);busy[t.host]--;if(ok&&made)try{t.im=made(im)}catch{ok=false}if(ok&&join){im.show();t.raw=im;im.late=()=>{clearTimeout(im.t);im.t=setTimeout(()=>{if(t.raw!==im||t.state!=='ok')return;t.im=made(im);if(!im.holes())t.raw=null;again()},120)};if(!im.holes())t.raw=null}if(ok){t.state='ok';t.size=(im.naturalWidth||im.width)*(im.naturalHeight||im.height);t.born=performance.now()}else{stop(im);t.im=null;t.tries+=late?gap&&byHand?6:3:1;const pause=l.svc&&t.tries===1?0:1500*t.tries;t.state=t.tries>5?'bad':'wait';t.at=performance.now()+pause;if(t.state==='wait')setTimeout(pump,pause+30);else if((t.turns=(t.turns||0)+1)<3)setTimeout(pump,AGAIN+pause+100)}again();pump()};
+ im.onload=()=>im.decode?im.decode().then(()=>end(true),()=>end(im.naturalWidth>0)):end(true);im.onerror=()=>end(false);t.clock=setTimeout(()=>end(im.got>0,true),l.svc?gap&&(byHand||join)?8000:20000:45000);if(!join)im.src=byHand?drawn(l.svc,t.z,t.x,t.y):l.url(t.z,t.x,t.y)};
+const pump=()=>{if(!live||home||!open||!w)return;const now=performance.now();if(settled)judge();const ready=wanted('rough').every(t=>t.state==='ok'||t.state==='bad')||now-rested>1500;if(settled&&!ready){clearTimeout(pump.t);pump.t=setTimeout(pump,1550-(now-rested))}const front=view==='photo'?[...regular(),'rough','lidar']:['rough','lidar',...regular()],list=front.flatMap(n=>wanted(n,LAYERS[n].host==='base'?1.5:1));
+ /* the wide photo exists everywhere: it fills the sea round islands, and the place of a missing piece that is still being drawn */
+ list.unshift(...new Set(list.filter(t=>t.name==='photo'&&t.z>8&&(t.z<13||t.tries&&t.state!=='ok')).map(t=>tile('photo','',8,t.x>>t.z-8,t.y>>t.z-8))));const keep=new Set(list),seen=new Set(wanted('photo'));
+ if(settled)for(const t of tiles.values())if(!keep.has(t))drop(t);
+ pump.at=now;for(const t of list){t.used=now;if(t.state==='bad'&&now-t.at>AGAIN){t.state='new';t.tries=0}if(t.raw&&now-Math.max(t.at,t.born)>AGAIN){t.at=now;t.raw.more()}if((t.state==='new'||t.state==='wait'&&t.at<=now)&&busy[t.host]<MOST[t.host]&&(settled||t.host==='base')&&(ready||t.host!=='laser')&&(t.name!=='photo'||t.z===8||!t.tries||seen.has(t)))load(t)}
+ /* old pieces go first when the pictures held take up too much memory */
+ let held=0;for(const t of tiles.values())if(t.state==='ok')held+=t.size;
+ if(held>44e6||tiles.size>900)for(const t of[...tiles.values()].filter(t=>!keep.has(t)&&t.state!=='busy').sort((p,q)=>p.used-q.used)){if(held<34e6&&tiles.size<600)break;if(t.state==='ok')held-=t.size;tiles.delete(t.k)}};
+
+/* ---------- a place stored inside the page: its heights are shaded here ---------- */
+const unpack=async p=>{if(p.g)return;const b=Uint8Array.from(atob(p.z),s=>s.charCodeAt(0)),d=new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()),n=p.n,q=new Int32Array(n*n),e=new Float32Array(n*n);
+ for(let y=0,i=0;y<n;y++)for(let x=0;x<n;x++,i++){const v=d[i]|d[i+n*n]<<8;q[i]=((v>>>1)^-(v&1))+(x?q[i-1]:0)+(y?q[i-n]:0)-(x&&y?q[i-n-1]:0);e[i]=q[i]*p.step}
+ const im=new Image();im.src=p.photo;await im.decode();p.im=im;p.g=e;p.made={}};
+const shaded=p=>{const k=light+power;if(p.made[k])return p.made[k];const n=p.n,z=p.g,v=document.createElement('canvas');v.width=v.height=n;const q=v.getContext('2d'),im=q.createImageData(n,n),f=POWERS[power][1]/(2*p.cell),up=(light==='all'?[[315,.4],[270,.2],[0,.2],[225,.2]]:[[LIGHTS[light][1],1]]).map(([a,t])=>{a*=Math.PI/180;const l=(light==='all'?45:35)*Math.PI/180;return[Math.sin(a)*Math.cos(l),Math.cos(a)*Math.cos(l),Math.sin(l),t]});
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){const dx=(z[y*n+Math.min(n-1,x+1)]-z[y*n+Math.max(0,x-1)])*f,dy=(z[Math.max(0,y-1)*n+x]-z[Math.min(n-1,y+1)*n+x])*f,m=1/Math.hypot(dx,dy,1);let s=0;for(const[a,b,l,t]of up)s+=t*Math.max(0,(l-dx*a-dy*b)*m);const i=(y*n+x)*4;im.data[i]=im.data[i+1]=im.data[i+2]=255*s;im.data[i+3]=255}
+ q.putImageData(im,0,0);return p.made[k]=v};
+
+/* ---------- drawing ---------- */
+const again=()=>{frame||=requestAnimationFrame(draw)};
+const layer=(name,r,now)=>{const X=r[0]+r[2]/2,Y=r[1]+r[3]/2,put=(im,x0,y1,s)=>{const a=Math.round((X+(x0-c[0])/res)*dpr),b=Math.round((Y+(c[1]-y1)/res)*dpr),d=Math.round((X+(x0+s-c[0])/res)*dpr),e=Math.round((Y+(c[1]-y1+s)/res)*dpr);if(d>r[0]*dpr&&a<(r[0]+r[2])*dpr&&e>r[1]*dpr&&b<(r[1]+r[3])*dpr)g.drawImage(im,a,b,d-a,e-b)};
+ if(home){if(name==='sharp'||name==='road'||name==='rough')return;const s=home.n*home.cell;put(name==='lidar'?shaded(home):home.im,-s/2,s/2,s);return}
+ const l=LAYERS[name],z=l.level(),look=l.look?.()||'',a=r[2]/2*res,b=r[3]/2*res;if(z===null&&name!=='sharp')return;
+ const rank=t=>(t.look===look?1e3:0)+(t.z===z?200:t.z<z?t.z:100-t.z),list=[];
+ for(const t of tiles.values()){if(t.name!==name||t.state!=='ok')continue;const s=W/2**t.z,x=t.x*s-W/2,y=W/2-t.y*s;if(x<c[0]+a&&x+s>c[0]-a&&y>c[1]-b&&y-s<c[1]+b)list.push([t,x,y,s])}
+ if(z===null&&list.length&&res/dpr>4)return;
+ for(const[t,x,y,s]of list.sort((p,q)=>rank(p[0])-rank(q[0]))){const f=still.matches?1:Math.min(1,(now-t.born)/220);const was=g.globalAlpha;g.globalAlpha=was*f;put(t.im,x,y,s);g.globalAlpha=was;if(f<1)again()}};
+const spot=(p,r)=>[(r[0]+r[2]/2+(p[0]-c[0])/res)*dpr,(r[1]+r[3]/2+(c[1]-p[1])/res)*dpr];
+const draw=()=>{frame=0;if(!w||!open)return;const now=performance.now(),rs=rects(),clip=(x,y,a,b,f)=>{g.save();g.beginPath();g.rect(Math.round(x*dpr),Math.round(y*dpr),Math.round(a*dpr),Math.round(b*dpr));g.clip();f();g.restore()};
+ g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.imageSmoothingQuality='high';g.fillStyle=dark.matches?'#2a2724':'#cfcac0';g.fillRect(0,0,map.width,map.height);
+ const A=r=>regular().forEach(n=>layer(n,r,now)),B=r=>{layer('rough',r,now);layer('lidar',r,now)};
+ if(view==='side'){clip(...rs[0],()=>A(rs[0]));clip(...rs[1],()=>B(rs[1]));g.fillStyle='#fff';if(w>h)g.fillRect(Math.round(w/2*dpr)-dpr,0,2*dpr,h*dpr);else g.fillRect(0,Math.round(h/2*dpr)-dpr,w*dpr,2*dpr)}
+ else if(view==='slide'){A(rs[0]);clip(split*w,0,w,h,()=>{g.fillStyle=dark.matches?'#2a2724':'#cfcac0';g.fillRect(0,0,map.width,map.height);B(rs[0])})}
+ else{const to=view==='lidar'?1:0;if(mix!==to){const step=still.matches?1:Math.min(.3,(now-drew)/260);mix=to>mix?Math.min(1,mix+step):Math.max(0,mix-step);again()}if(mix<1)A(rs[0]);if(mix>0){g.globalAlpha=mix;B(rs[0]);g.globalAlpha=1}}
+ drew=now;
+ for(const r of rs)clip(...r,()=>{const q=pts.map(p=>spot(p,r));if(q[1])for(const[k,t]of[['#24211e',6],['#fff',3]]){g.strokeStyle=k;g.lineWidth=t*dpr;g.beginPath();g.moveTo(...q[0]);g.lineTo(...q[1]);g.stroke()}for(const[x,y]of q){g.beginPath();g.arc(x,y,7*dpr,0,7);g.fillStyle='#fff';g.fill();g.lineWidth=2.5*dpr;g.strokeStyle='#24211e';g.stroke()}
+  if(twin&&view==='side'){const[x,y]=spot(twin,r);for(const[k,t]of[['#24211e',4],['#fff',2]]){g.strokeStyle=k;g.lineWidth=t*dpr;g.beginPath();g.arc(x,y,11*dpr,0,7);g.stroke()}}});
+ tell()};
+const dark=matchMedia('(prefers-color-scheme:dark)');dark.addEventListener('change',again);let twin=null;
+
+/* ---------- words over the map ---------- */
+const nice=v=>v<10?v.toFixed(1):Math.round(v).toLocaleString('en-US');let slow=0,dull=0;
+const lag=[new Map(),new Map()],waited=(i,l,now)=>{lag[i]=new Map(l.filter(t=>t.state!=='ok'&&t.state!=='bad').map(t=>[t,lag[i].get(t)||now]));return lag[i].size?Math.min(...lag[i].values()):0};
+const tell=()=>{let t='',retry=false;if(open&&!home&&live){const now=performance.now(),count=l=>[l.length,l.filter(t=>t.state==='ok').length,l.filter(t=>t.state==='bad').length],fineOnes=view==='photo'?[]:wanted('lidar'),all=view==='lidar'?[]:wanted(road?'road':'photo'),wide=t=>t.name==='photo'&&t.z>8&&t.z<12&&(t.state==='bad'||t.z===9&&t.tries>3&&t.state!=='ok')&&tiles.get(['photo','',8,t.x>>t.z-8,t.y>>t.z-8].join())?.state==='ok',flat=all.filter(t=>!wide(t)),[n,ok,bad]=count(fineOnes),[pn,pok,pbad]=count(flat),what=road?'road map':'photo';
+  slow=waited(0,fineOnes,now);dull=waited(1,flat,now);if(slow||dull){clearTimeout(tell.t);tell.t=setTimeout(tell,600)}
+  if(pn&&pbad===pn){t='USGS did not send the '+what+'.';retry=true}
+  else if(slow&&now-slow>500){t=(wanted('rough').some(t=>t.state==='ok')?'Rough shape now. Sharp LiDAR: ':'Loading LiDAR: ')+ok+' of '+n+' pieces'+(now-slow>45000?'. USGS is very slow right now.':now-slow>12000?'. USGS can take half a minute for a new place.':'');retry=now-slow>45000}
+  else if(bad){t=bad===n?'USGS did not send the LiDAR.':'USGS did not send part of the LiDAR.';retry=true}
+  else if(pbad){t='Part of the '+what+' did not load.';retry=true}
+  else if(dull&&now-dull>3000)t='Loading the '+what+': '+pok+' of '+pn+' pieces';
+  else if(all.filter(t=>t.z>9&&wide(t)).length*2>all.length){t='Only a wide, blurry photo came for this view.';retry=true}
+  else if(!slow&&view!=='photo'&&res<12)t=coarse}
+ if(rule&&pts.length<2){t=pts.length?'Now tap the second point.':'Tap two points on the map.';retry=false}
+ if($('say').textContent!==t)$('say').textContent=t;$('again').hidden=!retry;$('state').classList.toggle('on',!!t)};
+/* ask again for everything that failed or has been waiting long */
+const retry=()=>{for(const t of tiles.values()){if(t.state==='busy'&&performance.now()-t.sent>2e4)drop(t);if(t.state!=='ok'&&t.state!=='busy'){t.state='new';t.tries=0}if(t.raw){t.raw.rounds=0;if(t.used===pump.at)t.raw.more()}}lag[0].clear();lag[1].clear();pump();again()};
+const ruler=()=>{const f=ground()*FT,n=[5,10,20,50,100,200,500,1000,2000,5280,10560,26400,52800,132000,264000,528000,1320000].filter(v=>v/f<120).pop()||2;$('scale').innerHTML='<b style="width:'+Math.round(n/f)+'px"></b>'+(n>=5280?n/5280+' mi':n.toLocaleString('en-US')+' ft')};
+const dress=()=>{const s=view==='slide',d=view==='side',A=$('tagA'),B=$('tagB'),wide=w>h;A.textContent=road&&!home?'Road map':'Photo';A.hidden=view==='lidar';B.hidden=view==='photo';const L='left:max(10px,env(safe-area-inset-left))';A.style.cssText=L;B.style.cssText=s?'right:10px':d?wide?'left:'+(w/2+10)+'px':L+';top:'+(h/2+10)+'px':L;
+ $('wipe').hidden=!s;$('wipe').style.left=split*w+'px';$('wipe').setAttribute('aria-valuenow',Math.round(split*100));for(const[id,v]of[['views',view],['lights',light],['powers',power]])for(const b of $(id).children)b.setAttribute('aria-pressed',b.value===v);
+ $('road').hidden=!!home;$('road').setAttribute('aria-pressed',road);$('rule').setAttribute('aria-pressed',rule);map.classList.toggle('rule',rule)};
+
+/* ---------- moving ---------- */
+const hold=()=>{if(home){const s=home.n*home.cell,r=rects()[0],lim=(v,m)=>Math.min(Math.max(0,m),Math.max(-Math.max(0,m),v));res=Math.max(.08,Math.min(res,s/Math.min(r[2],r[3])));c=[lim(c[0],s/2-r[2]/2*res),lim(c[1],s/2-r[3]/2*res)]}
+ else{res=Math.max(.12,Math.min(res,5.5e6/Math.min(w,h)));c=[Math.max(-W/2,Math.min(-6.9e6,c[0])),Math.max(1.8e6,Math.min(1.15e7,c[1]))]}};
+const go=()=>{hold();settled=false;if(coarse&&coarseAt&&Math.hypot(c[0]-coarseAt[0],c[1]-coarseAt[1])>Math.max(w,h)/2*res)coarse='';clearTimeout(moved);moved=setTimeout(()=>{settled=true;rested=performance.now();pump();detail()},160);ruler();pump();again()};
+let later=null;const cover=()=>{const r=rects()[0];return home.n*home.cell/Math.max(r[2],r[3])};const put=(x,y,span)=>{if(!w){later=[x,y,span];return}const r=rects()[0];later=null;halt();c=[x,y];res=home?cover():span/Math.min(r[2],r[3]);open=true;coarse='';go()};
+let run=0,left=1;const halt=()=>{cancelAnimationFrame(run);run=0;left=1};
+const world=(x,y)=>{const r=rects().find(r=>x>=r[0]&&x<=r[0]+r[2]&&y>=r[1]&&y<=r[1]+r[3])||rects()[0];return[c[0]+(x-r[0]-r[2]/2)*res,c[1]-(y-r[1]-r[3]/2)*res,r]};
+const zoomTo=(f,x,y)=>{const[a,b,r]=world(x,y);res*=f;hold();c=[a-(x-r[0]-r[2]/2)*res,b+(y-r[1]-r[3]/2)*res];go()};
+const zoom=(f,x,y)=>{if(!open)return;f*=left;halt();left=f;/* a quick second tap adds to what the first still had to do */const r=rects()[0];x??=r[0]+r[2]/2;y??=r[1]+r[3]/2;if(still.matches){left=1;return zoomTo(f,x,y)}let done=0,t0=performance.now();const step=t=>{const p=Math.min(1,Math.max(0,(t-t0)/230)),e=1-(1-p)**3;zoomTo(f**(e-done),x,y);done=e;left=p<1?f**(1-e):1;run=p<1?requestAnimationFrame(step):0};run=requestAnimationFrame(step)};
+const fingers=new Map();let from=null,two=null,slid=false,pinched=false,stopped=false,trail=[],tap=null;
+const where=e=>{const r=map.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]},/* with two halves on the screen, each finger is measured from the middle of the half it came down in */
+ half=p=>Math.max(0,rects().findIndex(r=>p[0]>=r[0]&&p[0]<=r[0]+r[2]&&p[1]>=r[1]&&p[1]<=r[1]+r[3])),own=f=>{const r=rects()[f.i]||rects()[0];return[f.p[0]-r[0]-r[2]/2,f.p[1]-r[1]-r[3]/2]},
+ pair=()=>{const[a,b]=[...fingers.values()],u=own(a),v=own(b);return{x:(u[0]+v[0])/2,y:(u[1]+v[1])/2,d:Math.max(20,Math.hypot(a.p[0]-b.p[0],a.p[1]-b.p[1]))}};
+map.onpointerdown=e=>{if(e.button||fingers.size>1||!open)return;const moving=!!run;halt();try{map.setPointerCapture(e.pointerId)}catch{}const p=where(e);if(grip){fingers.set(grip.id,{p:grip.p,i:half(grip.p)});grip=null}fingers.set(e.pointerId,{p,i:half(p)});if(fingers.size===1){from=p;stopped=moving;slid=pinched=false;trail=[[performance.now(),...p]]}else{two=pair();pinched=true}map.classList.add('drag');$('q').blur();if(!$('hits').hidden){hits([]);say('')}};
+map.onpointermove=e=>{const p=where(e);if(!fingers.has(e.pointerId)){if(view==='side'&&e.pointerType==='mouse'&&open){twin=world(...p);again()}return}fingers.get(e.pointerId).p=p;
+ if(two){const n=pair(),a=c[0]+two.x*res,b=c[1]-two.y*res;res*=two.d/n.d;hold();c=[a-n.x*res,b+n.y*res];two=n;go()}
+ else{if(!slid&&Math.hypot(p[0]-from[0],p[1]-from[1])<6)return;if(!slid&&!pinched)from=p;slid=true;c=[c[0]-(p[0]-from[0])*res,c[1]+(p[1]-from[1])*res];from=p;const now=performance.now();trail.push([now,...p]);while(trail.length>2&&now-trail[0][0]>90)trail.shift();if(view==='side')twin=world(...p);go()}};
+const lift1=e=>{if(!fingers.has(e.pointerId))return;fingers.delete(e.pointerId);two=null;if(fingers.size){from=[...fingers.values()][0].p;trail=[];return}map.classList.remove('drag');if(e.pointerType!=='mouse'){twin=null;again()}if(e.type==='pointercancel')return;const now=performance.now(),p=where(e);
+ if(slid&&!pinched&&trail.length>1&&!still.matches){const[t,x,y]=trail[0],q=trail[trail.length-1],d=Math.max(1,q[0]-t);let vx=(q[1]-x)/d,vy=(q[2]-y)/d,last=now;if(now-q[0]<50&&Math.hypot(vx,vy)>.25){const step=t=>{const d=Math.min(40,t-last);last=t;c=[c[0]-vx*d*res,c[1]+vy*d*res];const k=.995**d;vx*=k;vy*=k;go();run=Math.hypot(vx,vy)>.02?requestAnimationFrame(step):0};run=requestAnimationFrame(step)}return}
+ if(slid||pinched)return;if(stopped){tap=null;return}/* this tap only stopped a moving map */
+ if(rule){if(pts.length>1)pts=[];pts.push(world(...p).slice(0,2));profile();again();return}
+ if(tap&&now-tap[0]<320&&Math.hypot(p[0]-tap[1],p[1]-tap[2])<30){tap=null;zoom(.45,...p)}else tap=[now,...p]};
+map.onpointerup=map.onpointercancel=lift1;map.onpointerleave=()=>{if(twin&&!fingers.size){twin=null;again()}};
+map.addEventListener('touchstart',e=>e.preventDefault(),{passive:false});for(const n of['gesturestart','gesturechange'])document.addEventListener(n,e=>e.preventDefault(),{passive:false});
+$('stage').addEventListener('wheel',e=>{e.preventDefault();if(!open||!e.deltaY)return;halt();const r=map.getBoundingClientRect();zoomTo(Math.exp(Math.max(-.35,Math.min(.35,e.deltaY*(e.deltaMode?33:1)*(e.ctrlKey?.01:.002)))),e.clientX-r.left,e.clientY-r.top)},{passive:false});
+map.onkeydown=e=>{if(!open||e.ctrlKey||e.altKey||e.metaKey)return;const m={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]}[e.key];if(m){e.preventDefault();halt();c=[c[0]+m[0]*w*res/5,c[1]+m[1]*h*res/5];go()}else if(e.key==='+'||e.key==='=')zoom(.6);else if(e.key==='-')zoom(1/.6);else if(e.key===' '){e.preventDefault();look(view==='lidar'?'photo':'lidar')}};
+$('in').onclick=()=>zoom(.5);$('out').onclick=()=>zoom(2);
+const wipe=$('wipe');let grip=null;const slide=v=>{split=Math.max(0,Math.min(1,v));wipe.style.left=split*w+'px';wipe.setAttribute('aria-valuenow',Math.round(split*100));again()};
+wipe.onpointerdown=e=>{if(e.button||grip)return;if(fingers.size)return map.onpointerdown(e);halt();wipe.setPointerCapture(e.pointerId);grip={id:e.pointerId,dx:e.clientX-split*w,p:where(e)}};wipe.onpointermove=e=>{if(fingers.has(e.pointerId))return map.onpointermove(e);if(grip?.id===e.pointerId){grip.p=where(e);slide((e.clientX-grip.dx)/w)}};wipe.onpointerup=wipe.onpointercancel=e=>{if(fingers.has(e.pointerId))return lift1(e);if(grip?.id===e.pointerId)grip=null};wipe.addEventListener('touchstart',e=>e.preventDefault(),{passive:false});
+wipe.onkeydown=e=>{const d={ArrowLeft:-.04,ArrowRight:.04,Home:-1,End:1}[e.key];if(d){e.preventDefault();slide(split+d)}};
+
+/* ---------- buttons ---------- */
+const look=v=>{const a=rects()[0],b=(view=v,rects()[0]);twin=null;if(open){res*=Math.min(a[2],a[3])/Math.min(b[2],b[3]);go()}dress();again()};
+const choice=(id,all,pick)=>$(id).append(...Object.entries(all).map(([v,t])=>{const b=document.createElement('button');b.type='button';b.value=v;b.textContent=Array.isArray(t)?t[0]:t;b.onclick=()=>pick(v);return b}));
+choice('views',{photo:'Photo',lidar:'LiDAR',slide:'Slide',side:'Both'},look);choice('lights',LIGHTS,v=>{light=v;dress();pump();again()});choice('powers',POWERS,v=>{power=v;dress();pump();again()});
+$('shade').onclick=()=>{const s=$('shading');s.hidden=!s.hidden;$('shade').setAttribute('aria-expanded',!s.hidden)};
+$('road').onclick=()=>{road=!road;if(road&&view==='lidar')look('slide');dress();pump();again()};
+$('rule').onclick=()=>{stay();rule=!rule;ruled=asked;pts=[];profile();dress();again()};$('cutoff').onclick=()=>{pts=[];rule=false;profile();dress();again()};
+$('again').onclick=retry;
+$('about').onclick=()=>{$('info').showModal();$('info').scrollTop=0};$('shut').onclick=()=>$('info').close();let off=false;const beside=e=>{const b=$('info').getBoundingClientRect();return e.target===$('info')&&(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)};$('info').addEventListener('pointerdown',e=>{off=beside(e)});$('info').onclick=e=>{if(off&&beside(e))$('info').close();off=false};
+
+/* ---------- heights: along the measured line, and how fine the survey is here ---------- */
+const heights=async(q,signal,most=3)=>{for(let n=1;;n++){const one=new AbortController(),stop=()=>one.abort(),clock=setTimeout(stop,25000);signal.addEventListener('abort',stop);
+ try{const r=await fetch(EL+'getSamples?'+new URLSearchParams({returnFirstValueOnly:true,interpolation:'RSP_BilinearInterpolation',f:'json',...q}),{referrerPolicy:'no-referrer',signal:one.signal}),j=await r.json();if(j.error?.code===400)return[];/* how USGS says that it has nothing there */if(!Array.isArray(j.samples))throw Error('answer');return j.samples.sort((a,b)=>a.locationId-b.locationId)}
+ catch(e){if(signal.aborted||n>=most)throw e;await new Promise(f=>setTimeout(f,1200*n))}finally{clearTimeout(clock);signal.removeEventListener('abort',stop)}}};
+let ask=null,fine=null,cutrun=0,fit=-1e9,coarseAt=null;
+const detail=()=>{fine?.abort();clearTimeout(detail.t);if(!live||home||res>12)return;detail.t=setTimeout(async()=>{fine=new AbortController();const J=fine,at=[...c];try{const s=(await heights({geometry:JSON.stringify({points:[c],spatialReference:{wkid:3857}}),geometryType:'esriGeometryMultipoint'},J.signal))[0];if(J.signal.aborted||Math.hypot(c[0]-at[0],c[1]-at[1])>Math.max(w,h)/2*res)return;coarseAt=at;const v=s&&Number.isFinite(parseFloat(s.value))?+s.resolution:NaN,m=v<.01?v*111320:v;coarse=Number.isNaN(m)?'There is no USGS ground map right here.':m>6?'Coarse ground map here, one height every '+Math.round(m*FT)+' ft, and maybe not from laser. Small shapes will not show.':m>2.5?'Older ground map here, one height every '+Math.round(m*FT)+' ft. Small shapes may not show.':''}catch{if(J.signal.aborted)return;coarse=''}tell()},900)};
+const profile=async()=>{const mine=++cutrun,box=$('cut');ask?.abort();if(pts.length<2){box.hidden=true;return}const[a,b]=pts,k=home?1:Math.cos(2*Math.atan(Math.exp((a[1]+b[1])/2/R))-Math.PI/2),len=Math.hypot(a[0]-b[0],a[1]-b[1])*k*FT;if(box.hidden){fit=performance.now();box.hidden=false;$('shading').hidden=true;$('shade').setAttribute('aria-expanded',false)}$('cutline').replaceChildren();
+ if(len<3){$('cutsay').textContent='Those two points are the same spot. Tap two others.';return}
+ if(!home&&len>528000){$('cutsay').textContent='That line is too long to measure. Keep it under 100 miles.';return}let v;/* each height with its place along the line, 0 to 1 */
+ if(home){const n=home.n,s=n*home.cell,at=(x,y)=>{const u=Math.min(n-1.001,Math.max(0,(x+s/2)/home.cell-.5)),t=Math.min(n-1.001,Math.max(0,(s/2-y)/home.cell-.5)),j=u|0,i=t|0,p=u-j,q=t-i,z=home.g;return(z[i*n+j]*(1-p)+z[i*n+j+1]*p)*(1-q)+(z[i*n+n+j]*(1-p)+z[i*n+n+j+1]*p)*q};v=Array.from({length:300},(_,i)=>[i/299,at(a[0]+(b[0]-a[0])*i/299,a[1]+(b[1]-a[1])*i/299)*FT])}
+ else{$('cutsay').textContent='Asking USGS for the heights along your line…';ask=new AbortController();try{const s=await heights({geometry:JSON.stringify({paths:[[a,b]],spatialReference:{wkid:3857}}),geometryType:'esriGeometryPolyline',sampleCount:200},ask.signal,2);v=s.map(s=>[s.locationId/200,parseFloat(s.value)*FT]).filter(p=>Number.isFinite(p[1])&&p[0]<=1)}catch{if(mine===cutrun)$('cutsay').textContent='USGS did not send the heights. Tap two points to try again.';return}if(mine!==cutrun)return}
+ if(v.length<2){$('cutsay').textContent='There is no USGS ground map along this line.';return}
+ let lo=1/0,hi=-1/0;const runs=[];for(const p of v){lo=Math.min(lo,p[1]);hi=Math.max(hi,p[1]);const l=runs[runs.length-1];if(l&&p[0]-l[l.length-1][0]<.021)l.push(p);else runs.push([p])}
+ const lost=runs.length>1||v[0][0]>.02||v[v.length-1][0]<.98,X=p=>(p[0]*1000).toFixed(1),Y=p=>(88-(p[1]-lo)/Math.max(hi-lo,3)*78).toFixed(1);
+ $('cutsay').textContent=nice(hi-lo)+'\u00a0ft from lowest to highest, along '+nice(len)+'\u00a0ft.'+(lost?' Part of the line has no USGS ground map.':'');
+ $('cutline').innerHTML=runs.map(l=>{const d=l.map(p=>X(p)+','+Y(p)).join(' ');return'<polygon points="'+X(l[0])+',92 '+d+' '+X(l[l.length-1])+',92" fill="var(--rust)" opacity=".3"/><polyline points="'+d+'" fill="none" stroke="var(--rust)" stroke-width="2.5" vector-effect="non-scaling-stroke"/>'}).join('')};
+
+/* ---------- finding a place ---------- */
+const COUNTRY=new Set(['US','PR','VI']),say=t=>{$('note').textContent=t;$('note').hidden=!t};
+const STATES=Object.fromEntries('AL Alabama|AK Alaska|AZ Arizona|AR Arkansas|CA California|CO Colorado|CT Connecticut|DE Delaware|DC District of Columbia|FL Florida|GA Georgia|HI Hawaii|ID Idaho|IL Illinois|IN Indiana|IA Iowa|KS Kansas|KY Kentucky|LA Louisiana|ME Maine|MD Maryland|MA Massachusetts|MI Michigan|MN Minnesota|MS Mississippi|MO Missouri|MT Montana|NE Nebraska|NV Nevada|NH New Hampshire|NJ New Jersey|NM New Mexico|NY New York|NC North Carolina|ND North Dakota|OH Ohio|OK Oklahoma|OR Oregon|PA Pennsylvania|PR Puerto Rico|RI Rhode Island|SC South Carolina|SD South Dakota|TN Tennessee|TX Texas|UT Utah|VT Vermont|VI Virgin Islands|VA Virginia|WA Washington|WV West Virginia|WI Wisconsin|WY Wyoming'.split('|').map(s=>[s.slice(3).toLowerCase(),s.slice(0,2)]));
+/* a point typed as numbers: 1.5, -2.5 or with N S E W or with degrees, minutes and seconds. null: words. 'bad': meant as a point, but unreadable */
+const typed=t=>{let s=t.trim().toUpperCase().replace(/[\u2010-\u2015\u2212]/g,'-').replace(/^GEO:([^?]*).*$/,'$1').replace(/[()[\]{}@]/g,' ').replace(/,\s*[\d.]+Z\s*$/,'').replace(/(\d)\s*[\/|]\s*(?=-?\d)/g,'$1,');
+ const NAME='(?:LATITUDE|LONGITUDE|LAT|LONG|LON|LNG)';s=s.replace(RegExp('\\b'+NAME+'\\.?[\\s:=]*(?=[-+\\d])','g'),' ').replace(RegExp('(\\d[°º]?\\s*)'+NAME+'\\b','g'),'$1 ');if(/[.,°º]/.test(s))s=s.replace(/\b(NORTH|SOUTH|EAST|WEST)\b/g,d=>d[0]);s=s.trim();if(!/\d/.test(s)||!/^[\d\s.,;:°º˚'’′"”″NSEW+-]+$/.test(s)||/^\d{5}(-\d{4})?$/.test(s))return null;
+ const side=s.match(/[NSEW]/g)||[];if(side.length)s=s.replace(/(\d)\s*-\s*(?=\d)/g,'$1 ');const q=s.match(/-?\d+(?:\.\d+)?/g).map(Number),n=q.length/2;if(q.length<2)return null;
+ if(n%1||n>3||side.length&&(side.length!==2||/[NS]/.test(side[0])===/[NS]/.test(side[1])))return'bad';
+ const read=(v,d)=>{const[a,m=0,x=0]=v;if(m<0||x<0||m>=60||x>=60)return NaN;return(Object.is(a,-0)||a<0||/[SW]/.test(d||'')?-1:1)*(Math.abs(a)+m/60+x/3600)};let a=read(q.slice(0,n),side[0]),o=read(q.slice(n),side[1]);if(/[EW]/.test(side[0]||''))[a,o]=[o,a];
+ return Math.abs(a)<=90&&Math.abs(o)<=180?[a,o]:'bad'};
+const inside=(a,o)=>a>=16.5&&a<=71.6&&o>=-180&&o<=-64;
+const meters=(a,o)=>[o*Math.PI/180*R,R*Math.log(Math.tan(Math.PI/4+a*Math.PI/360))];
+const plain=t=>t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f.'’]/g,'').replace(/\bsaint\b/g,'st').replace(/\bmount\b/g,'mt').replace(/\bfort\b/g,'ft').split(/[^a-z0-9]+/).filter(Boolean);
+/* two free searches over the same OpenStreetMap names: Photon and Nominatim. The second is asked as well when the first has said nothing for 1.2 seconds, fails, or knows no such place. Whichever answered first is asked first next time */
+const get=async(url,q,ms)=>{const r=await fetch(url+new URLSearchParams(q),{referrerPolicy:'no-referrer',signal:AbortSignal.timeout(ms)});if(!r.ok)throw Error('search');return r.json()};
+const photon=async t=>{const ask=async more=>(await get(FIND,{q:t,limit:20,lang:'en',bbox:'-179.9,16,-64,72',...more},5000)).features||[],l=/\b(county|parish|borough)\s*(,|$)/i.test(t)?await ask({layer:'county'}):[];return l.length?l:ask()};
+const nominatim=async t=>(await get(SPARE,{q:t,format:'jsonv2',addressdetails:1,countrycodes:'us,pr,vi',limit:20,'accept-language':'en'},10000)).map(x=>{const a=x.address||{},[s,n,w,e]=(x.boundingbox||[]).map(Number);
+ return{geometry:{coordinates:[+x.lon,+x.lat]},properties:{name:x.name,osm_key:x.category,osm_value:x.type,housenumber:a.house_number,street:a.house_number&&a.road,city:a.city||a.town||a.village||a.hamlet,county:a.county,state:a.state,postcode:a.postcode,countrycode:(a.country_code||'').toUpperCase(),extent:Number.isFinite(e)?[w,n,e,s]:null}}});
+let searches=[photon,nominatim];
+/* the places that answer to the words, and whether the part after the comma (a town or a state) really fits them */
+const places=async(t,exactly)=>{t=t.replace(/\b(\d{5})-\d{4}\b/,'$1');const word=t.split(',')[0].trim().toLowerCase(),rest=plain(t.split(',').slice(1).join(' ')).filter(x=>!/^(usa?|united|states|america)$/.test(x));let heard=false;
+ const use=async search=>{const list=await search(t);if(!heard){heard=true;searches.sort((a,b)=>(b===search)-(a===search))}
+  /* a road that only carries the name of a place comes after the place */
+  const road=f=>f.properties?.osm_key==='highway'&&!f.properties.housenumber,out=[];
+  for(const f of list.sort((p,q)=>road(p)-road(q))){const p={...f.properties},[o,a]=f.geometry?.coordinates||[];if(p.osm_value==='county'&&p.name&&!/county|parish|borough/i.test(p.name))p.name+=' County';const name=(p.name||'').toLowerCase(),street=[p.housenumber,p.street].filter(Boolean).join(' '),label=[...new Set([/^\d/.test(word)&&street?'':p.name,street,p.city,p.county,p.state].filter(Boolean))].join(', ');
+   if(!COUNTRY.has(p.countrycode)||!label||!Number.isFinite(a)||!inside(a,o)||exactly&&(name!==word||road(f))||/^\d{5}$/.test(word)&&p.osm_value!=='postcode'||out.some(q=>q.label===label||Math.hypot(q.a-a,q.o-o)<.003))continue;
+   const state=(p.state||'').toLowerCase(),known=new Set(plain([p.street,p.district,p.city,p.county,p.state,p.postcode,STATES[state]].filter(Boolean).join(' '))),e=p.extent,k=Math.cos(a*Math.PI/180)*111320;out.push({label,a,o,name,fits:rest.every(x=>known.has(x)||!p.postcode&&/^\d{5}$/.test(x)),span:e?Math.max(700,Math.min(3500,Math.max((e[2]-e[0])*k,(e[1]-e[3])*111320)*1.15)):/^\d/.test(word)?500:1500})}
+  if(!out.length)throw Error('none');
+  const good=out.filter(p=>p.fits),l=good.length?good:out;return{sure:!!good.length,list:(l[0].name===word?l.filter(p=>p.name===word):l).slice(0,5)}};
+ const[one,two]=searches,first=use(one),second=Promise.race([first.then(()=>true,()=>false),new Promise(f=>setTimeout(f,1200))]).then(done=>done?first:use(two));
+ try{return await Promise.any([first,second])}catch{if(!heard)throw Error('search');return{sure:false,list:[]}}};
+const fly=(p,span)=>{home=null;pts=[];rule=rule&&ruled===asked;profile();say('');hits([]);mark(null);put(...meters(p.a,p.o),span||p.span);dress()};
+const hits=l=>{$('hits').hidden=!l.length;$('hits').replaceChildren(...l.map(p=>{const i=document.createElement('li'),b=document.createElement('button');b.type='button';b.textContent=p.label;b.onclick=()=>{asked++;$('q').value=p.label;fly(p)};i.append(b);return i}))};
+const FAR='This map does not reach that part of the United States.';
+const seek=async(t,span,exactly)=>{const mine=++asked,q=typed(t);seeking=0;hits([]);if(/(^|,)\s*(guam|american samoa|saipan|(northern )?mariana islands)\s*$|^\s*(pago pago|hag[aå]t[nñ]a|attu)\b/i.test(t))return say(FAR);if(q==='bad')return say('That looks like a point, but it could not be read. Type two numbers with a comma between: north first, then west with a minus sign.');if(q){if(!inside(...q))return say(q[1]>=144&&(q[0]<21||q[0]>51)?FAR:q[1]>0&&inside(q[0],-q[1])?'That point is on the other side of the world. In the United States the second number needs a minus sign.':'That point is outside the area this map covers.');return fly({a:q[0],o:q[1],span:1200})}
+ say('Looking for the place…');seeking=mine;box0=$('q').value;try{const{sure,list:l}=await places(t,exactly);if(mine!==asked)return;if(!l.length)return say('No place in the United States was found by that name. Add the state, or check the spelling.');if(!span&&(l.length>1||!sure)){say(sure?'Which one?':'Nothing in the United States fits all of that. Is it one of these?');return hits(l)}$('q').value=span?'':l[0].label;fly(l[0],span);return true}catch{if(mine===asked)say('The place search did not answer. Try again in a minute.')}finally{if(seeking===mine)seeking=0}};
+$('find').onsubmit=e=>{e.preventDefault();const t=$('q').value.trim();$('q').blur();if(t)seek(t)};
+$('here').onclick=()=>{if(!navigator.geolocation)return say('This browser can’t tell where you are.');const mine=++asked;hits([]);say('Finding where you are…');seeking=mine;box0=$('q').value;navigator.geolocation.getCurrentPosition(p=>{if(mine!==asked)return;seeking=0;if(!inside(p.coords.latitude,p.coords.longitude))return say('You are outside the area this map covers.');$('q').value='';fly({a:p.coords.latitude,o:p.coords.longitude,span:700})},()=>{if(mine!==asked)return;seeking=0;say('Your phone or browser did not share where you are. Type a place instead.')},{enableHighAccuracy:true,timeout:15000,maximumAge:60000})};
+const mark=i=>[...$('try').children].forEach((b,k)=>{b.setAttribute('aria-pressed',k===i);if(k===i)$('try').scrollLeft=b.offsetLeft-$('try').offsetLeft-($('try').clientWidth-b.offsetWidth)/2});
+const stored=async i=>{const p=STORED[i],mine=++asked;try{await unpack(p)}catch{if(mine===asked)say('This browser is too old to draw the stored places.');return}if(mine!==asked)return;home=p;pts=[];rule=false;road=false;profile();mark(i);put(0,0,1e9);dress()};
+const chips=(l,f)=>$('try').replaceChildren(...l.map((p,i)=>{const b=document.createElement('button');b.type='button';b.textContent=p.name;b.onclick=()=>f(i);return b}));
+
+/* ---------- start ---------- */
+new ResizeObserver(()=>{const r=$('stage').getBoundingClientRect(),full=home&&open&&w?cover():0;if(!r.width||!r.height)return;dpr=Math.min(2,Math.max(1,Math.round(devicePixelRatio||1)));w=r.width;h=r.height;map.width=Math.round(w*dpr);map.height=Math.round(h*dpr);dress();if(later)put(...later);if(open){const r=rects()[0];if(performance.now()-fit<800&&pts[1]){const[a,b]=pts,out=pts.some(p=>Math.abs(p[0]-c[0])>r[2]*.46*res||Math.abs(p[1]-c[1])>r[3]*.42*res);if(out){c=[(a[0]+b[0])/2,(a[1]+b[1])/2];res=Math.max(res,Math.abs(a[0]-b[0])/r[2]/.84,Math.abs(a[1]-b[1])/r[3]/.7)}}else if(home&&res<=full*1.001)res=Math.min(res,cover());fit=-1e9;go();draw()}}).observe($('stage'));
+/* some previews block every outside address: then the stored places take over */
+const reach=()=>Promise.any([EL+'?f=json',BASE+'?f=json'].map(u=>fetch(u,{mode:'no-cors',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(12000)}))).then(()=>true,()=>false);
+/* the map opens even when the place search is slow. Touching the map, or starting to type, means: do not fly off to the first example any more */
+let first=0,trying=false,touched=false;const country=()=>{if(!open&&!later)put(-10.6e6,4.7e6,4.6e6)},stay=()=>{touched=true;if(first&&asked===first){asked++;say('')}first=0};
+const begin=async()=>{if(trying)return;trying=true;let slowly=setTimeout(()=>{if($('note').hidden)say('Connecting to the maps…')},1500);live=await reach();clearTimeout(slowly);trying=false;$('find').hidden=!live&&!!STORED.length;$('cannot').hidden=live||!STORED.length;if(/^(Connecting to|The live maps)/.test($('note').textContent))say('');
+ if(live){chips(TRY,async i=>{if(await seek(TRY[i].find,TRY[i].span,TRY[i].exactly))mark(i)});if(asked||touched){/* someone was quicker and has already searched, or is typing */if(open)go();else country();return}slowly=setTimeout(country,1500);const start=seek(TRY[0].find,TRY[0].span,TRY[0].exactly);first=asked;const found=await start;clearTimeout(slowly);first=0;if(found)mark(0);else country()}
+ else if(STORED.length){if(!home){say('');hits([]);chips(STORED,stored);stored(0)}}else{say('The live maps can’t be reached. Check your connection. Trying again every few seconds.');setTimeout(()=>{if(!live)begin()},10000)}};
+$('stage').addEventListener('pointerdown',stay,true);$('stage').addEventListener('wheel',stay,{capture:true,passive:true});$('stage').addEventListener('keydown',e=>{if(e.key!=='Tab')stay()},true);$('q').addEventListener('focus',stay);$('q').addEventListener('input',()=>{stay();if(seeking&&seeking===asked&&$('q').value!==box0){asked++;seeking=0;say('')}});
+addEventListener('online',()=>{if(live)retry();else begin()});document.addEventListener('visibilitychange',()=>{if(!document.hidden&&live&&[...tiles.values()].some(t=>t.state==='bad'))retry()});dress();begin();
+}</script></body></html>
