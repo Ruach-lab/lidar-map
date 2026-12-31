@@ -189,7 +189,7 @@ const dress=()=>{const s=view==='slide',d=view==='side',A=$('tagA'),B=$('tagB'),
 
 /* ---------- moving ---------- */
 const hold=()=>{if(home){const s=home.n*home.cell,r=rects()[0],lim=(v,m)=>Math.min(Math.max(0,m),Math.max(-Math.max(0,m),v));res=Math.max(.08,Math.min(res,s/Math.min(r[2],r[3])));c=[lim(c[0],s/2-r[2]/2*res),lim(c[1],s/2-r[3]/2*res)]}
- else if(away){const r=rects()[0],lim=(v,m)=>Math.max(-m,Math.min(m,v));res=Math.max(away.low,Math.min(res,W/Math.max(r[2],r[3])));c=[c[0]-W*Math.round(c[0]/W),lim(c[1],(W-r[3]*res)/2)]}
+ else if(away){const r=rects()[0],lim=(v,m)=>Math.max(-m,Math.min(m,v));/* never the whole height at once, so there is room to drag up and down; only a measured line far around the world may ask for more */const line=pts[1]?Math.abs(pts[0][0]-pts[1][0])/r[2]/.84:0;res=Math.max(away.low,Math.min(res,W/Math.max(r[2],r[3]),Math.max(W/1.4/r[3],line)));c=[c[0]-W*Math.round(c[0]/W),lim(c[1],(W-r[3]*res)/2)]}
  else{res=Math.max(.12,Math.min(res,5.5e6/Math.min(w,h)));c=[Math.max(-W/2,Math.min(-6.9e6,c[0])),Math.max(1.8e6,Math.min(1.15e7,c[1]))]}};
 const go=()=>{hold();settled=false;if(away)coarse=res<away.near?'This is as sharp as the laser map of '+away.name+' gets: one dot is about '+away.dot+' ft wide.':'';else if(coarse&&coarseAt&&Math.hypot(c[0]-coarseAt[0],c[1]-coarseAt[1])>Math.max(w,h)/2*res)coarse='';clearTimeout(moved);moved=setTimeout(()=>{settled=true;rested=performance.now();pump();detail()},160);ruler();pump();again()};
 let later=null;const cover=()=>{const r=rects()[0];return home.n*home.cell/Math.max(r[2],r[3])};const put=(x,y,span)=>{if(!w){later=[x,y,span];return}const r=rects()[0];later=null;halt();c=[x,y];res=home?cover():span/Math.min(r[2],r[3]);if(away&&y)res=Math.min(res,(W-2*Math.abs(y))/r[3]/1.15);open=true;coarse='';go()};
@@ -310,9 +310,9 @@ const stored=async i=>{const p=STORED[i],mine=++asked;try{await unpack(p)}catch{
 const chips=(l,f)=>$('try').replaceChildren(...l.map((p,i)=>{const b=document.createElement('button');b.type='button';b.textContent=p.name;b.onclick=()=>f(i);return b}));
 
 const tries=()=>{const l=away?away.tries:TRY;chips(l,async i=>{if(await seek(l[i].find,l[i].span,l[i].exactly))mark(i)})};
-/* from one world to another: each is found again as it was left, and a new one starts whole */
+/* from one world to another: each is found again as it was left, and a new one starts as wide as leaves room to drag */
 const side=()=>{const r=rects()[0];return Math.min(r[2],r[3])};
-const travel=id=>{if(id===(away?away.id:'earth')||!live||home)return;stay();asked++;seeking=0;say('');hits([]);halt();if(open)were[away?away.id:'earth']=[c,res*side()];away=WORLDS[id]||null;fine?.abort();clearTimeout(detail.t);coarse='';coarseAt=null;twin=null;pts=[];rule=false;profile();$('shading').hidden=true;$('shade').setAttribute('aria-expanded',false);$('q').value='';tries();$('try').scrollLeft=0;const was=were[id];if(was){c=was[0];res=was[1]/side();go()}else if(away)put(0,0,W);else{open=false;country()}dress()};
+const travel=id=>{if(id===(away?away.id:'earth')||!live||home)return;stay();asked++;seeking=0;say('');hits([]);halt();if(open)were[away?away.id:'earth']=[c,res*side()];away=WORLDS[id]||null;fine?.abort();clearTimeout(detail.t);coarse='';coarseAt=null;twin=null;pts=[];rule=false;profile();$('shading').hidden=true;$('shade').setAttribute('aria-expanded',false);$('q').value='';tries();$('try').scrollLeft=0;const was=were[id];if(was){c=was[0];res=was[1]/side();go()}else if(away){const r=rects()[0];put(0,0,Math.min(W/r[2],W/1.8/r[3])*side())}else{open=false;country()}dress()};
 choice('worlds',{earth:'Earth',moon:'Moon',mars:'Mars'},travel);
 
 /* ---------- start ---------- */
